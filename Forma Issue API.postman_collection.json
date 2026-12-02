@@ -1,7 +1,7 @@
 {
 	"info": {
 		"_postman_id": "9cee1ecb-5409-456f-8e1e-1110857310a2",
-		"name": "ACC Issue API",
+		"name": "Forma Issue API",
 		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
 		"_exporter_id": "1440859"
 	},
@@ -71,6 +71,10 @@
 									"pm.environment.unset(\"uploadKey\"); ",
 									"pm.environment.unset(\"objectKey\"); ",
 									"pm.environment.unset(\"uploadUrl\"); ",
+									"pm.environment.unset(\"project_files_folder_urn\"); ",
+									"pm.environment.unset(\"placement_lineage_urn\"); ",
+									"pm.environment.unset(\"placement_document_version_urn\"); ",
+									"pm.environment.unset(\"placement_created_at_version\"); ",
 									""
 								],
 								"type": "text/javascript",
@@ -207,6 +211,88 @@
 								"users"
 							]
 						}
+					},
+					"response": []
+				},
+				{
+					"name": "04-Get One File Version URN",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"// Resolve Project Files folder before listing contents (Data Management API).",
+									"(async function () {",
+									"    const topFoldersUrl = pm.variables.replaceIn('{{base_domain}}/project/v1/hubs/{{account_id}}/projects/{{project_id}}/topFolders');",
+									"    const topRes = await pm.sendRequest({ url: topFoldersUrl, method: 'GET' });",
+									"    const topBody = topRes.json();",
+									"    const folderName = pm.variables.get('project_files_folder_name') || 'Project Files';",
+									"    const projectFiles = topBody.data.find(function (d) {",
+									"        return d.attributes && d.attributes.name === folderName;",
+									"    });",
+									"    if (!projectFiles) {",
+									"        throw new Error('Folder not found in topFolders: ' + folderName);",
+									"    }",
+									"    pm.variables.set('project_files_folder_urn', projectFiles.id);",
+									"})();",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"GET folder contents, Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"",
+									"pm.test(\"save lineageUrn and document version URN from first file\", function () {",
+									"    var body = JSON.parse(responseBody);",
+									"    var files = (body.data || []).filter(function (d) { return d.type === 'items'; });",
+									"    pm.expect(files.length, 'No files in folder — upload a model to Project Files or set project_files_folder_urn to a subfolder').to.be.above(0);",
+									"    var item = files[0];",
+									"    var lineageUrn = item.id;",
+									"    var versionUrn = item.relationships.tip.data.id;",
+									"    pm.environment.set('placement_lineage_urn', lineageUrn);",
+									"    pm.environment.set('placement_document_version_urn', versionUrn);",
+									"    var versionMatch = versionUrn.match(/version=(\\d+)/);",
+									"    if (versionMatch) {",
+									"        pm.environment.set('placement_created_at_version', versionMatch[1]);",
+									"    }",
+									"    console.log('placement_lineage_urn:', lineageUrn);",
+									"    console.log('placement_document_version_urn:', versionUrn);",
+									"});",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{base_domain}}/data/v1/projects/{{project_id}}/folders/{{project_files_folder_urn}}/contents",
+							"host": [
+								"{{base_domain}}"
+							],
+							"path": [
+								"data",
+								"v1",
+								"projects",
+								"{{project_id}}",
+								"folders",
+								"{{project_files_folder_urn}}",
+								"contents"
+							]
+						},
+						"description": "Uses Data Management API to read the **Project Files** folder and store the first file's `lineageUrn` and tip **version URN** for issue placements (`placement_lineage_urn`, `placement_document_version_urn`, `placement_created_at_version`).\n\nOptional collection variable `project_files_folder_name` (default: `Project Files`). If the model is in a subfolder, set `project_files_folder_urn` manually and re-run this request.\n\nhttps://aps.autodesk.com/en/docs/data/v2/reference/http/projects-project_id-folders-folder_id-contents-GET/"
 					},
 					"response": []
 				}
@@ -933,6 +1019,81 @@
 					"response": []
 				},
 				{
+					"name": "Create Issue-with placements",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"exec": [
+									"var d = new Date();",
+									"var current_date_time = d.getFullYear()",
+									"                + \"-\" + ((\"0\" + (d.getUTCMonth()+1)).slice(-2))",
+									"                + \"-\" + (\"0\" + d.getUTCDate()).slice(-2);",
+									"pm.environment.set(\"current_date_time\", current_date_time);",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"create issue with placements, Status code is 201\", function () {",
+									"    pm.response.to.have.status(201);",
+									"});",
+									"pm.test(\"get issue id with placements\", function () {",
+									"    var body = JSON.parse(responseBody);",
+									"    pm.environment.set(\"one_issue_id\", body.id);",
+									"    pm.environment.set(\"pushpin_issue_id\", body.id);",
+									"});"
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n        \"title\": \"[{{current_date_time}}] create issue with file pushpin by API\",\n        \"description\": \"Replace placement URNs and viewable data with values from your project file. See https://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-issues-POST\",\n        \"status\": \"open\",\n        \"issueSubtypeId\": \"{{one_sub_issue_type_id}}\",\n        \"placements\": [\n          {\n            \"type\": \"file\",\n            \"lineageUrn\": \"urn:adsk.wipprod:dm.lineage:0C9edNQuT2SrfoyKQ1Gv_Q\",\n            \"createdAtVersion\": 1,\n            \"viewable\": {\n              \"guid\": \"24820322-7c54-4a01-93e6-e701749f0345\",\n              \"viewableId\": \"42\",\n              \"name\": \"3D view of the 3rd floor of the building\",\n              \"is3D\": true\n            },\n            \"pins\": [\n              {\n                \"externalId\": \"01a239ce-47cc-4e94-8aa3-2a39866cfc61\",\n                \"objectId\": \"1220\",\n                \"position\": {\n                  \"x\": 2,\n                  \"y\": 3,\n                  \"z\": 8\n                },\n                \"viewerState\": {\n                  \"version\": \"2.0\",\n                  \"viewport\": {\n                    \"isOrthographic\": true,\n                    \"eye\": [\n                      11.93456399701644,\n                      -63.303164503703584,\n                      23.691735672776954\n                    ],\n                    \"target\": [\n                      -1.179143015468064,\n                      -6.361187926162934,\n                      -10.224027244435305\n                    ],\n                    \"up\": [\n                      -0.11265990933995478,\n                      0.4891887482888158,\n                      0.8648711542045641\n                    ]\n                  },\n                  \"autocam\": {\n                    \"sceneUpDirection\": { \"x\": 0, \"y\": 0, \"z\": 1 },\n                    \"sceneFrontDirection\": { \"x\": 0, \"y\": 1, \"z\": 0 },\n                    \"cubeFront\": { \"x\": 1, \"y\": 0, \"z\": 0 }\n                  }\n                },\n                \"viewableInfo\": {\n                  \"documentVersionUrn\": \"urn:adsk.wipprod:fs.file:vf.6wUAJP_jQ7OvQntO43aCrg?version=4\"\n                }\n              }\n            ]\n          }\n        ]\n}"
+						},
+						"url": {
+							"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/issues",
+							"host": [
+								"{{base_domain}}"
+							],
+							"path": [
+								"construction",
+								"issues",
+								"v1",
+								"projects",
+								":projectId",
+								"issues"
+							],
+							"variable": [
+								{
+									"key": "projectId",
+									"value": "{{project_id_without_b}}"
+								}
+							]
+						},
+						"description": "Create an issue with file placement (pushpin). ACC only; sheet placements not supported.\n\nhttps://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-issues-POST"
+					},
+					"response": []
+				},
+				{
 					"name": "PATCH Issue-Basic",
 					"event": [
 						{
@@ -1467,6 +1628,183 @@
 								}
 							]
 						}
+					},
+					"response": []
+				},
+				{
+					"name": "POST placements:upsert",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"upsert issue placements, Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n        \"placements\": [\n          {\n            \"type\": \"file\",\n            \"lineageUrn\": \"urn:adsk.wipprod:dm.lineage:0C9edNQuT2SrfoyKQ1Gv_Q\",\n            \"createdAtVersion\": 1,\n            \"viewable\": {\n              \"guid\": \"24820322-7c54-4a01-93e6-e701749f0345\",\n              \"viewableId\": \"42\",\n              \"name\": \"3D view of the 3rd floor of the building\",\n              \"is3D\": true\n            },\n            \"pins\": [\n              {\n                \"externalId\": \"01a239ce-47cc-4e94-8aa3-2a39866cfc61\",\n                \"objectId\": \"1220\",\n                \"position\": {\n                  \"x\": 2,\n                  \"y\": 3,\n                  \"z\": 8\n                },\n                \"viewerState\": {\n                  \"version\": \"2.0\",\n                  \"viewport\": {\n                    \"isOrthographic\": true,\n                    \"eye\": [\n                      11.93456399701644,\n                      -63.303164503703584,\n                      23.691735672776954\n                    ],\n                    \"target\": [\n                      -1.179143015468064,\n                      -6.361187926162934,\n                      -10.224027244435305\n                    ],\n                    \"up\": [\n                      -0.11265990933995478,\n                      0.4891887482888158,\n                      0.8648711542045641\n                    ]\n                  },\n                  \"autocam\": {\n                    \"sceneUpDirection\": { \"x\": 0, \"y\": 0, \"z\": 1 },\n                    \"sceneFrontDirection\": { \"x\": 0, \"y\": 1, \"z\": 0 },\n                    \"cubeFront\": { \"x\": 1, \"y\": 0, \"z\": 0 }\n                  }\n                },\n                \"uid\": \"a1b2c3d4-e5f6-7890-abcd-ef1234567890\",\n                \"viewableInfo\": {\n                  \"documentVersionUrn\": \"urn:adsk.wipprod:fs.file:vf.6wUAJP_jQ7OvQntO43aCrg?version=4\"\n                }\n              }\n            ]\n          }\n        ]\n      }"
+						},
+						"url": {
+							"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/issues/:issueId/placements:upsert",
+							"host": [
+								"{{base_domain}}"
+							],
+							"path": [
+								"construction",
+								"issues",
+								"v1",
+								"projects",
+								":projectId",
+								"issues",
+								":issueId",
+								"placements:upsert"
+							],
+							"variable": [
+								{
+									"key": "projectId",
+									"value": "{{project_id_without_b}}"
+								},
+								{
+									"key": "issueId",
+									"value": "{{one_issue_id}}"
+								}
+							]
+						},
+						"description": "Add or replace the placement on an existing issue.\n\nhttps://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-placementsupsert-POST"
+					},
+					"response": []
+				},
+				{
+					"name": "POST placements:unlink",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"unlink issue placement, Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}"
+						},
+						"url": {
+							"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/issues/:issueId/placements:unlink",
+							"host": [
+								"{{base_domain}}"
+							],
+							"path": [
+								"construction",
+								"issues",
+								"v1",
+								"projects",
+								":projectId",
+								"issues",
+								":issueId",
+								"placements:unlink"
+							],
+							"variable": [
+								{
+									"key": "projectId",
+									"value": "{{project_id_without_b}}"
+								},
+								{
+									"key": "issueId",
+									"value": "{{one_issue_id}}"
+								}
+							]
+						},
+						"description": "Remove the placement from an issue.\n\nhttps://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-placementsunlink-POST"
+					},
+					"response": []
+				},
+				{
+					"name": "POST pins:batch-get",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"exec": [
+									"pm.test(\"batch-get issue pins, Status code is 200\", function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									""
+								],
+								"type": "text/javascript",
+								"packages": {},
+								"requests": {}
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json",
+								"type": "text"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n        \"issueIds\": [\n          \"{{one_issue_id}}\"\n        ],\n        \"filter[placements.lineageUrn]\": [\n          \"urn:adsk.wipprod:dm.lineage:0C9edNQuT2SrfoyKQ1Gv_Q\"\n        ]\n      }"
+						},
+						"url": {
+							"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/pins:batch-get",
+							"host": [
+								"{{base_domain}}"
+							],
+							"path": [
+								"construction",
+								"issues",
+								"v1",
+								"projects",
+								":projectId",
+								"pins:batch-get"
+							],
+							"variable": [
+								{
+									"key": "projectId",
+									"value": "{{project_id_without_b}}"
+								}
+							]
+						},
+						"description": "Retrieve pins for issues filtered by file lineageUrn. GET issues does not return pin details.\n\nhttps://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-pinsbatch-get-POST"
 					},
 					"response": []
 				}
@@ -2448,6 +2786,286 @@
 										}
 									]
 								}
+							},
+							"response": []
+						}
+					]
+				},
+				{
+					"name": "Create Issue with File Pushpin",
+					"description": "Workflow from https://aps.autodesk.com/en/docs/acc/v1/tutorials/issues/create-issue-pushpin\n\nRun **Run First** (or steps 01-02 here) so `project_id_without_b` and `one_sub_issue_type_id` are set. Steps 03-07 require the APS Viewer SDK; use placeholder 03 and replace dummy placement URNs with real file data for a successful create.",
+					"item": [
+						{
+							"name": "01-Verify User Permissions",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test(\"Get User@Me for pushpin tutorial, Status code is 200\", function () {",
+											"    pm.response.to.have.status(200);",
+											"});",
+											"pm.test(\"user can create issues (issues.new present)\", function () {",
+											"    var body = JSON.parse(responseBody);",
+											"    pm.expect(body.issues && body.issues.new).to.not.be.undefined;",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/users/me",
+									"host": [
+										"{{base_domain}}"
+									],
+									"path": [
+										"construction",
+										"issues",
+										"v1",
+										"projects",
+										":projectId",
+										"users",
+										"me"
+									],
+									"variable": [
+										{
+											"key": "projectId",
+											"value": "{{project_id_without_b}}"
+										}
+									]
+								},
+								"description": "Tutorial Step 1"
+							},
+							"response": []
+						},
+						{
+							"name": "02-GET Issue Types (subtypes)",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test(\"Get issue types for pushpin tutorial, Status code is 200\", function () {",
+											"    pm.response.to.have.status(200);",
+											"});",
+											"pm.test(\"store one subtype id\", function () {",
+											"    var body = JSON.parse(responseBody);",
+											"    var find = body.results.find(i => i.subtypes && i.subtypes.length > 0);",
+											"    pm.expect(find).to.not.be.undefined;",
+											"    pm.environment.set(\"one_issue_type_id\", find.id);",
+											"    pm.environment.set(\"one_sub_issue_type_id\", find.subtypes[0].id);",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/issue-types?include=subtypes",
+									"host": [
+										"{{base_domain}}"
+									],
+									"path": [
+										"construction",
+										"issues",
+										"v1",
+										"projects",
+										":projectId",
+										"issue-types"
+									],
+									"query": [
+										{
+											"key": "include",
+											"value": "subtypes"
+										}
+									],
+									"variable": [
+										{
+											"key": "projectId",
+											"value": "{{project_id_without_b}}"
+										}
+									]
+								},
+								"description": "Tutorial Step 2"
+							},
+							"response": []
+						},
+						{
+							"name": "03-7 [Placeholder] APS Viewer workflow",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test(\"Placeholder: complete Tutorial Steps 3-7 in your web app with APS Viewer\", function () {",
+											"    console.log(\"Steps 3-7: Initialize Viewer, get file URN, load model, capture pushpin, build placements[] — see tutorial.\");",
+											"    pm.expect(true).to.be.true;",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "GET",
+								"header": [],
+								"url": {
+									"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/users/me",
+									"host": [
+										"{{base_domain}}"
+									],
+									"path": [
+										"construction",
+										"issues",
+										"v1",
+										"projects",
+										":projectId",
+										"users",
+										"me"
+									],
+									"variable": [
+										{
+											"key": "projectId",
+											"value": "{{project_id_without_b}}"
+										}
+									]
+								},
+								"description": "**Placeholder — no Viewer in Postman.**\n\nComplete tutorial Steps 3–7 in a browser app:\n- Step 3: Initialize the Viewer\n- Step 4: Get file URN and derivative URN (Data Management API)\n- Step 5: Load the file in the Viewer\n- Step 6: Create the pushpin (PushPin extension)\n- Step 7: Prepare the `placements` object\n\nhttps://aps.autodesk.com/en/docs/acc/v1/tutorials/issues/create-issue-pushpin\n\nAfter you have real placement data, paste values into Step 08 or environment variables `placement_lineage_urn` and `placement_document_version_urn`."
+							},
+							"response": []
+						},
+						{
+							"name": "08-Create Issue with placements (dummy data)",
+							"event": [
+								{
+									"listen": "prerequest",
+									"script": {
+										"exec": [
+											"var d = new Date();",
+											"var current_date_time = d.getFullYear()",
+											"                + \"-\" + ((\"0\" + (d.getUTCMonth()+1)).slice(-2))",
+											"                + \"-\" + (\"0\" + d.getUTCDate()).slice(-2);",
+											"pm.environment.set(\"current_date_time\", current_date_time);",
+											"if (!pm.environment.get(\"placement_lineage_urn\")) {",
+											"    pm.environment.set(\"placement_lineage_urn\", \"urn:adsk.wipprod:dm.lineage:0C9edNQuT2SrfoyKQ1Gv_Q\");",
+											"}",
+											"if (!pm.environment.get(\"placement_document_version_urn\")) {",
+											"    pm.environment.set(\"placement_document_version_urn\", \"urn:adsk.wipprod:fs.file:vf.6wUAJP_jQ7OvQntO43aCrg?version=4\");",
+											"}"
+										],
+										"type": "text/javascript"
+									}
+								},
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test(\"create issue with pushpin (tutorial step 8), Status code is 201\", function () {",
+											"    pm.response.to.have.status(201);",
+											"});",
+											"pm.test(\"save pushpin issue id\", function () {",
+											"    var body = JSON.parse(responseBody);",
+											"    pm.environment.set(\"pushpin_issue_id\", body.id);",
+											"    pm.environment.set(\"one_issue_id\", body.id);",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json",
+										"type": "text"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"title\": \"[{{current_date_time}}] Door missing a screw (pushpin tutorial)\",\n    \"status\": \"open\",\n    \"issueSubtypeId\": \"{{one_sub_issue_type_id}}\",\n    \"placements\": [\n        {\n            \"type\": \"file\",\n            \"createdAtVersion\": 1,\n            \"lineageUrn\": \"{{placement_lineage_urn}}\",\n            \"viewable\": {\n                \"guid\": \"1234567890abcdef1234567890abcdef\",\n                \"viewableId\": \"daa07551-081c-45d0-adb3-e49069b2ba85\",\n                \"name\": \"My First Document\",\n                \"is3D\": true\n            },\n            \"pins\": [\n                {\n                    \"position\": {\n                        \"x\": 123.45,\n                        \"y\": 67.89,\n                        \"z\": 10.11\n                    },\n                    \"viewableInfo\": {\n                        \"documentVersionUrn\": \"{{placement_document_version_urn}}\"\n                    },\n                    \"viewerState\": {\n                        \"version\": \"2.0\",\n                        \"viewport\": {\n                            \"isOrthographic\": true,\n                            \"eye\": [10, 20, 30],\n                            \"target\": [5, 10, 15],\n                            \"up\": [0, 0, 1]\n                        }\n                    },\n                    \"objectId\": \"12345\",\n                    \"externalId\": \"Wall-123\"\n                }\n            ]\n        }\n    ]\n}"
+								},
+								"url": {
+									"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/issues",
+									"host": [
+										"{{base_domain}}"
+									],
+									"path": [
+										"construction",
+										"issues",
+										"v1",
+										"projects",
+										":projectId",
+										"issues"
+									],
+									"variable": [
+										{
+											"key": "projectId",
+											"value": "{{project_id_without_b}}"
+										}
+									]
+								},
+								"description": "Tutorial Step 8 — uses **dummy** placement data by default. Replace `placement_lineage_urn` and `placement_document_version_urn` (and viewable/pin fields) with values from your Viewer workflow."
+							},
+							"response": []
+						},
+						{
+							"name": "09-POST pins:batch-get",
+							"event": [
+								{
+									"listen": "test",
+									"script": {
+										"exec": [
+											"pm.test(\"batch-get pins after create, Status code is 200\", function () {",
+											"    pm.response.to.have.status(200);",
+											"});"
+										],
+										"type": "text/javascript"
+									}
+								}
+							],
+							"request": {
+								"method": "POST",
+								"header": [
+									{
+										"key": "Content-Type",
+										"value": "application/json",
+										"type": "text"
+									}
+								],
+								"body": {
+									"mode": "raw",
+									"raw": "{\n    \"issueIds\": [\n        \"{{pushpin_issue_id}}\"\n    ],\n    \"filter[placements.lineageUrn]\": [\n        \"{{placement_lineage_urn}}\"\n    ]\n}"
+								},
+								"url": {
+									"raw": "{{base_domain}}/construction/issues/v1/projects/:projectId/pins:batch-get",
+									"host": [
+										"{{base_domain}}"
+									],
+									"path": [
+										"construction",
+										"issues",
+										"v1",
+										"projects",
+										":projectId",
+										"pins:batch-get"
+									],
+									"variable": [
+										{
+											"key": "projectId",
+											"value": "{{project_id_without_b}}"
+										}
+									]
+								},
+								"description": "Retrieve pin coordinates after issue creation (GET issues does not return pins)."
 							},
 							"response": []
 						}

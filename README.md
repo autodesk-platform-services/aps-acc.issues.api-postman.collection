@@ -24,7 +24,7 @@ Postman is a popular tool that provides an easy-to-use interface to send HTTP re
 
 ## Setup
 
-1.  **APS Account**: Learn how to create a APS Account, activate the subscription and create an app by [this tutorial](http://aps.autodesk.com/tutorials/#/account/). Ensure to select API Type **Autodesk Construction Cloud**. Get APS _client id_, _client secret_ and  _callback url_. Please register APS app with the _callback url_ as 
+1.  **APS Account**: Learn how to create a APS Account, activate the subscription and create an app by [this tutorial](http://aps.autodesk.com/tutorials/#/account/). Ensure to select API Type **Forma APIs**. Get APS _client id_, _client secret_ and  _callback url_. Please register APS app with the _callback url_ as 
 
     ```https://www.getpostman.com/oauth2/callback```
 
@@ -47,7 +47,7 @@ Postman is a popular tool that provides an easy-to-use interface to send HTTP re
 
     ```git clone https://github.com/autodesk-platform-services/aps-acc.issues.api-postman.collection/```
 
-7. Import the collection and environment files to Postman
+7. Import `Forma Issue API.postman_collection.json` and `Forma Issue API.postman_environment.json` to Postman
 
 8. In environment, input _client id_, _client secret.
 
@@ -59,7 +59,7 @@ Postman is a popular tool that provides an easy-to-use interface to send HTTP re
   <img src="help/account.png" alt="Postman Image" width="500" />
  </div>
 
-10. Input the project name in pre-scripts of **GET one Project**, this will get the project id of Forma hub from step #1. `project_id_with_b` will be used for working with RFI attachment uploading (Data Managament API). `project_id_without_b` will be used for all RFI APIs. 
+10. Input the project name in pre-scripts of **GET one Project**, this will get the project id of Forma hub from step #1. `project_id` (with `b.` prefix) is used for Data Management API calls such as attachment upload. `project_id_without_b` is used for Forma Issues API endpoints. 
 
 <div style="text-align: center;">
   <img src="help/project.png" alt="Postman Image" width="500" />
@@ -87,16 +87,14 @@ Issue API requires to work with 3-legged token. This collection takes **[Inherit
 
 1. Assume the steps of **Setup** have been performed and the access token is ready.
 
-2. Run the scripts in **Run First**. It will get hub id, project id and one user id (for assignee when creating a new issue). Because the API to get Forma project users has not been exposed, we workaround by calling [GET:Account Users](https://aps.autodesk.com/en/docs/acc/v1/reference/http/users-GET/). This endpoint requires 2-legged token, so run _03-[backup]Authentication 2-legged token_ before running _03-[Workaround-2LO] Get One Account User Id_. 
-
-   Next call _04-GET One Location_ to get one location id (for testing issue creation)
+2. Run the scripts in **Run First**. It will get hub id, project id, one assignee user id, and (optional) file URNs for pushpin/placement tests via _04-Get One File Version URN_. Step _03-Get One Project User Id_ calls the Forma Admin users endpoint with your 3-legged token.
 
 
 3. Run the endpoints in **API References**. Follow [API documents](https://aps.autodesk.com/en/docs/acc/v1/reference/http/issues-users-me-GET/) to verify if the APIs work well. Try to change the parameters in various scenarios to see how it goes. Check UI if it works well with API (such as creating/patching new issue and creating new comments etc. )
     
     <p align="center"><img src="./help/collection.png" width="400" ></p>   
 
-4. (Optional) In Forma for Construction, a reference is defined by Relationships API, which is a common across different modules. To work with **Issue>>References**, you can use [Relationship API](https://aps.autodesk.com/en/docs/acc/v1/reference/http/relationship-service-v2-search-relationships-GET/). This sample Postman collection includes a few sample usages. For more detail about Relationships API, please take a look [at this blog](https://forge.autodesk.com/blog/bim-360acc-relationships-api). 
+4. (Optional) In Forma, a reference is defined by Relationships API, which is common across different modules. To work with **Issue>>References**, you can use [Relationship API](https://aps.autodesk.com/en/docs/acc/v1/reference/http/relationship-service-v2-search-relationships-GET/). This sample Postman collection includes a few sample usages. For more detail about Relationships API, please take a look [at this blog](https://aps.autodesk.com/blog/bim-360acc-relationships-api). 
 
     *  01-Get id of one photo: call [Photo API](https://aps.autodesk.com/en/docs/acc/v1/reference/http/photos-getfilteredphotos-POST/) to get one photo id
     * 02-Add Reference of Issue with Photo: add reference between one issue (from previous test scripts in #3) and one photo
